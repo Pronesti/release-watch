@@ -182,18 +182,18 @@ final class AppModel {
         let movies = Dictionary(grouping: hits, by: \.movie.slug).values.sorted { $0[0].release.uploaded > $1[0].release.uploaded }
         guard movies.count <= 3 else {
             let titles = movies.prefix(3).map(\.[0].movie.title).joined(separator: ", ")
-            return notify("\(movies.count) new movies", subtitle: watch.name, body: "\(titles) and \(movies.count - 3) more", watch: watch)
+            return notify("\(movies.count) new movies", subtitle: watch.name, body: "\(titles) and \(movies.count - 3) more", watch: watch, poster: movies[0][0].movie.cover)
         }
         for releases in movies {
             let labels = releases.map { [$0.release.label, $0.release.size].filter { !$0.isEmpty }.joined(separator: ", ") }
             notify(
                 releases[0].movie.titleAndYear, subtitle: watch.isMovie ? "The movie you’re waiting for is here" : watch.name,
-                body: labels.joined(separator: "\n"), watch: watch
+                body: labels.joined(separator: "\n"), watch: watch, poster: releases[0].movie.cover
             )
         }
     }
 
-    private func notify(_ title: String, subtitle: String = "", body: String, watch: Watch? = nil) {
+    private func notify(_ title: String, subtitle: String = "", body: String, watch: Watch? = nil, poster: URL? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.subtitle = subtitle
@@ -203,9 +203,24 @@ final class AppModel {
             content.userInfo = ["watch": watch.id]
             content.threadIdentifier = String(watch.id)
         }
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        )
+        _ = Task {
+            if let poster, let attachment = await Self.attachment(poster) { content.attachments = [attachment] }
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            )
+        }
+    }
+
+    /// Nil if the poster can't be loaded quickly, because the notification matters more.
+    private static func attachment(_ poster: URL) async -> UNNotificationAttachment? {
+        let request = URLRequest(url: poster, timeoutInterval: 10)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "image/jpeg"
+        else { return nil }
+        // macOS moves the file into its own storage.
+        let file = URL.temporaryDirectory.appending(path: UUID().uuidString + ".jpg")
+        guard (try? data.write(to: file)) != nil else { return nil }
+        return try? UNNotificationAttachment(identifier: "poster", url: file)
     }
 
     /// Asked when the first watch is added, when it's clear what notifications are for.
