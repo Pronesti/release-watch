@@ -32,6 +32,13 @@ final class Stub: URLProtocol {
         return (site, { lock.withLock { log[host] ?? [] } })
     }
 
+    static func tmdb(key: String = "key", _ handler: @escaping (URL) -> Answer) -> (tmdb: TMDB, requests: () -> [URL]) {
+        let (site, requests) = Stub.site(handler)
+        return (TMDB(key: key, api: site.api, session: site.session), requests)
+    }
+
+    static func json(_ object: Any) -> Answer { ok(try! JSONSerialization.data(withJSONObject: object)) }
+
     static func ok(_ body: Data) -> Answer { (200, [:], body) }
     static func status(_ status: Int, _ headers: [String: String] = [:]) -> Answer { (status, headers, Data()) }
 
@@ -70,9 +77,9 @@ struct FakeRelease {
     var id: String { String(repeating: hash, count: 40) }
 }
 
-func apiMovie(_ slug: String, rating: Double = 7, language: String = "en", genres: [String] = ["Drama"], year: Int = 2026, _ releases: [FakeRelease]) -> [String: Any] {
+func apiMovie(_ slug: String, imdb: String = "tt1234567", rating: Double = 7, language: String = "en", genres: [String] = ["Drama"], year: Int = 2026, _ releases: [FakeRelease]) -> [String: Any] {
     [
-        "id": 1, "url": "https://yts.test/movies/\(slug)", "imdb_code": "tt1234567", "title": slug, "title_english": slug,
+        "id": 1, "url": "https://yts.test/movies/\(slug)", "imdb_code": imdb, "title": slug, "title_english": slug,
         "year": year, "rating": rating, "genres": genres, "language": language,
         "torrents": releases.map {
             ["hash": $0.id, "quality": $0.quality, "type": $0.type, "video_codec": $0.codec, "size": "1 GB",

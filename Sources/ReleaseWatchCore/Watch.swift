@@ -11,10 +11,12 @@ public struct Filter: Codable, Equatable, Sendable {
     public var language: String?
     public var fromYear: Int?
     public var keyword = ""
+    /// Only movies on this list. Such a filter set is shown as a list.
+    public var list: MovieList?
 
     public init(
         qualities: Set<Quality> = [], source: Source? = nil, genre: String? = nil, minimumRating: Int = 0,
-        language: String? = nil, fromYear: Int? = nil, keyword: String = ""
+        language: String? = nil, fromYear: Int? = nil, keyword: String = "", list: MovieList? = nil
     ) {
         self.qualities = qualities
         self.source = source
@@ -23,6 +25,7 @@ public struct Filter: Codable, Equatable, Sendable {
         self.language = language
         self.fromYear = fromYear
         self.keyword = keyword
+        self.list = list
     }
 
     public static let genres = [
@@ -66,6 +69,7 @@ public struct Filter: Codable, Equatable, Sendable {
     /// Such as "2160p (4K), BluRay, Horror, rated 6+".
     public var summary: String {
         var parts = qualities.isEmpty ? ["Any quality"] : Quality.allCases.filter(qualities.contains).map(\.name)
+        if let list { parts.insert(list.name, at: 0) }
         if let source { parts.append(source.name) }
         if let genre { parts.append(genre) }
         if minimumRating > 0 { parts.append("rated \(minimumRating)+") }
@@ -128,6 +132,7 @@ public struct Watch: Identifiable, Equatable, Sendable {
     var lastSweep: Date?
 
     public var isMovie: Bool { if case .movie = target { true } else { false } }
+    public var isList: Bool { if case .filter(let filter) = target { filter.list != nil } else { false } }
     public var isFailing: Bool { lastFailure != nil }
 }
 

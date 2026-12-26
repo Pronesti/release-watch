@@ -10,6 +10,7 @@ final class AppModel {
     let runner = Runner<Int64>()
     @ObservationIgnored let site: Site
     @ObservationIgnored private let store: Store
+    @ObservationIgnored private let lists: ListMatcher
     @ObservationIgnored private let network = NWPathMonitor()
     /// Set when the service asks to slow down.
     @ObservationIgnored private var pausedUntil = Date.distantPast
@@ -20,6 +21,9 @@ final class AppModel {
     private(set) var hits: [Hit] = []
     private(set) var windowRequests = 0
     private(set) var notificationsAreOff = false
+    private(set) var hasTMDBKey = false
+    /// True for long only while macOS asks the user whether the app may read the key.
+    private(set) var isReadingKey = false
     var error: String?
     /// The form being shown.
     var form: WatchForm?
@@ -29,6 +33,7 @@ final class AppModel {
         let defaults = UserDefaults.standard
         let folder = defaults.string(forKey: "dataFolder").map { URL(filePath: $0, directoryHint: .isDirectory) }
         store = try Store(folder: folder ?? Store.defaultFolder)
+        lists = ListMatcher(store: store, tmdb: nil)
         site = Site(
             api: defaults.string(forKey: "apiAddress").flatMap(URL.init(string:)) ?? Site.defaultAPI,
             feed: defaults.string(forKey: "feedAddress").flatMap(URL.init(string:)) ?? Site.defaultFeed
@@ -41,6 +46,8 @@ final class AppModel {
         // Follows a change made in System Settings while the app was closed.
         do { try CrashRecovery.setEnabled(SMAppService.mainApp.status == .enabled) } catch { self.error = error.localizedDescription }
         network.start(queue: .main)
+        // On its own, because macOS may first ask the user for permission. Only lists wait for that.
+        if watches.contains(where: \.isList) { Task { await loadTMDBKey() } }
         _ = Task {
             try await Task.sleep(for: .seconds(2))  // the network monitor's first answer
             while true {
@@ -117,6 +124,34 @@ final class AppModel {
 
     func history(of watch: Watch) -> [Store.Check] { (try? store.checks(of: watch.id)) ?? [] }
 
+    // MARK: - Lists
+
+    func loadTMDBKey() async {
+        guard !hasTMDBKey, !isReadingKey else { return }
+        isReadingKey = true
+        defer { isReadingKey = false }
+        // The user may have entered a new one in the meantime.
+        if let key = await KeyStore.read(), !hasTMDBKey { useTMDBKey(key) }
+    }
+
+    /// Throws if TMDB doesn't accept the key, and then keeps the old one.
+    func saveTMDBKey(_ key: String) async throws {
+        try await TMDB(key: key).checkKey()
+        try KeyStore.save(key)
+        useTMDBKey(key)
+    }
+
+    private func useTMDBKey(_ key: String) {
+        lists.tmdb = TMDB(key: key)
+        hasTMDBKey = true
+        checkNow(watches.filter { $0.isList && $0.isFailing })
+    }
+
+    func name(ofList id: Int) async throws -> String {
+        guard let tmdb = lists.tmdb else { throw TMDBFailure.noKey }
+        return try await tmdb.name(ofList: id)
+    }
+
     // MARK: - Checking
 
     var nextCheck: Date? { watches.compactMap { $0.nextCheck() }.min().map { max($0, pausedUntil) } }
@@ -135,7 +170,7 @@ final class AppModel {
     private func checkDue() {
         // Offline, everything would fail and then wait for its retry.
         guard network.currentPath.status == .satisfied, Date() >= pausedUntil else { return }
-        runner.enqueue(watches.filter { $0.isDue() }.map(\.id))
+        runner.enqueue(watches.filter { $0.isDue() && !($0.isList && isReadingKey) }.map(\.id))
         run()
     }
 
@@ -147,7 +182,7 @@ final class AppModel {
         do {
             guard let watch = try store.watch(id), watch.foundAt == nil else { return }
             do {
-                let result = try await Checker(site: site).check(watch, known: store.knownHashes(of: id))
+                let result = try await Checker(site: site, lists: lists).check(watch, known: store.knownHashes(of: id))
                 var new: [Hit] = []
                 change { new = try store.save(result, of: watch) }
                 UserDefaults.standard.removeObject(forKey: "reportedOutage")
@@ -159,6 +194,8 @@ final class AppModel {
                 }
                 change { try store.saveFailure(failure.localizedDescription, of: watch) }
                 reportOutage()
+            } catch let failure as TMDBFailure {
+                change { try store.saveFailure(failure.localizedDescription, of: watch) }
             } catch let failure as URLError {
                 change { try store.saveFailure(failure.localizedDescription, of: watch) }
                 reportOutage()

@@ -23,6 +23,7 @@ struct ReleaseWatchApp: App {
             .commands {
                 CommandGroup(replacing: .newItem) {
                     Button("New Filter Set…") { delegate.model.showForm(.newFilter) }.keyboardShortcut("n")
+                    Button("New List…") { delegate.model.showForm(.newList) }.keyboardShortcut("n", modifiers: [.command, .option])
                     Button("Add Movie…") { delegate.model.showForm(.newMovie) }.keyboardShortcut("n", modifiers: [.command, .shift])
                 }
             }

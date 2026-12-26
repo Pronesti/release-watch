@@ -50,6 +50,7 @@ struct WatchDetail: View {
     private var status: String {
         if model.isChecking(watch) { return "Checking…" }
         if model.isWaiting(watch) { return "Waiting to be checked…" }
+        if watch.isList, model.isReadingKey { return "Waiting for macOS to allow reading the TMDB key…" }
         var parts = [watch.lastSuccess.map { "Checked \(relative($0))" } ?? "Not checked yet"]
         if let next = watch.nextCheck() { parts.append(next <= Date() ? "next check soon" : "next \(relative(next))") }
         return parts.joined(separator: ", ")
@@ -65,7 +66,7 @@ struct WatchDetail: View {
             if watch.isFailing {
                 ContentUnavailableView("Couldn’t Check", systemImage: "wifi.exclamationmark", description: Text("It will be tried again within the hour."))
             } else {
-                ContentUnavailableView("Checking for the First Time", systemImage: "magnifyingglass")
+                ContentUnavailableView("Checking for the First Time", systemImage: "magnifyingglass", description: Text(watch.isList ? "Looking through the last few weeks. This can take a few minutes." : ""))
             }
         } else if watch.isMovie {
             ContentUnavailableView("Not There Yet", systemImage: "hourglass", description: Text("You’ll get a notification when it arrives."))

@@ -25,9 +25,16 @@ public struct Checker: Sendable {
     static let sweepInterval: TimeInterval = 20 * 3600
     static let sweepReach: TimeInterval = 100 * 86400
 
-    let site: Site
+    /// Lists are swept every day, because a movie can be put on its list weeks after its release.
+    static let listSweepReach: TimeInterval = 45 * 86400
 
-    public init(site: Site) { self.site = site }
+    let site: Site
+    let lists: ListMatcher?
+
+    public init(site: Site, lists: ListMatcher? = nil) {
+        self.site = site
+        self.lists = lists
+    }
 
     /// `known` holds the hashes already saved for this watch.
     public func check(_ watch: Watch, known: Set<String>, now: Date = Date()) async throws -> CheckResult {
@@ -37,7 +44,13 @@ public struct Checker: Sendable {
             let matches = movie.releases.filter(wanted.accepts).map { CheckResult.Match(movie: movie, release: $0) }
             return CheckResult(matches: matches, movie: movie)
         case .filter(let filter):
-            return try await check(filter, watch, known: known, now: now)
+            guard let list = filter.list else { return try await check(filter, watch, known: known, now: now) }
+            guard let lists, await lists.tmdb != nil else { throw TMDBFailure.noKey }
+            var result = try await check(filter, watch, known: known, now: now)
+            result.matches.removeAll { known.contains($0.release.hash) }
+            let members = try await lists.members(of: list, among: result.matches.map(\.movie), now: now)
+            result.matches.removeAll { !members.contains($0.movie.imdb ?? "") }
+            return result
         }
     }
 
@@ -84,7 +97,7 @@ public struct Checker: Sendable {
                 }
                 // The feed leaves out the language and IMDb ID, so new finds are looked up in the API.
                 if watch.lastSuccess != nil, !unknown.isEmpty, filter.accepts(movie, trustingLanguage: true),
-                   var full = try? await site.movies(keyword: movie.title).first(where: { $0.slug == movie.slug }) {
+                   var full = await lookUp(movie, isForList: filter.list != nil) {
                     let listed = Set(full.releases.map(\.hash))
                     full.releases += movie.releases.filter { !listed.contains($0.hash) }
                     add(full, trustingLanguage: true)
@@ -96,14 +109,16 @@ public struct Checker: Sendable {
         }
         if feedIsBroken { result.needsSweep = true }
 
-        // What is there on the first check is only listed, so nothing can be missed yet.
-        guard watch.lastSuccess != nil else {
+        // What is there on the first check is only listed, so nothing can be missed yet. A list still
+        // looks back, because it would show next to nothing otherwise.
+        guard watch.lastSuccess != nil || filter.list != nil else {
             result.needsSweep = false
             return result
         }
-        if result.needsSweep, now.timeIntervalSince(watch.lastSweep ?? .distantPast) > Self.sweepInterval {
+        if result.needsSweep || filter.list != nil, now.timeIntervalSince(watch.lastSweep ?? .distantPast) > Self.sweepInterval {
+            let reach = result.needsSweep ? Self.sweepReach : Self.listSweepReach
             for quality in filter.sweepQualities {
-                try await list(filter, quality, backTo: now.addingTimeInterval(-Self.sweepReach), maximumPages: 50).movies.forEach { add($0) }
+                try await list(filter, quality, backTo: now.addingTimeInterval(-reach), maximumPages: 50).movies.forEach { add($0) }
             }
             result.needsSweep = false
             result.didSweep = true
@@ -112,6 +127,14 @@ public struct Checker: Sendable {
             result.note = "The RSS feed couldn’t be read. New qualities of older movies are looked up in the API once a day instead."
         }
         return result
+    }
+
+    /// Finds a movie from the feed in the API, which knows more about it.
+    private func lookUp(_ movie: Movie, isForList: Bool) async -> Movie? {
+        if isForList, let saved = await lists?.lookedUp[movie.slug] { return saved }
+        let found = try? await site.movies(keyword: movie.title).first { $0.slug == movie.slug }
+        if isForList, let found { await MainActor.run { lists?.lookedUp[movie.slug] = found } }
+        return found
     }
 
     /// Whether releases may have come and gone in the feed since the last check.

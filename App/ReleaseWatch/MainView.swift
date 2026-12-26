@@ -8,7 +8,8 @@ struct MainView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $model.selection) {
-                section("Filter Sets", model.watches.filter { !$0.isMovie })
+                section("Filter Sets", model.watches.filter { !$0.isMovie && !$0.isList })
+                section("Lists", model.watches.filter(\.isList))
                 section("Movies", model.watches.filter { $0.isMovie && $0.foundAt == nil })
                 section("Found", model.watches.filter { $0.isMovie && $0.foundAt != nil })
             }
@@ -28,22 +29,24 @@ struct MainView: View {
                 ContentUnavailableView {
                     Label("Nothing to Watch Yet", systemImage: "film")
                 } description: {
-                    Text("Add a filter set to hear about every new release that matches, or a movie to hear when it arrives in the quality you want.")
+                    Text("Add a filter set to hear about every new release that matches, a list to follow movies such as Hallmark’s, or a movie to hear when it arrives in the quality you want.")
                 } actions: {
                     Button("New Filter Set…") { model.form = .newFilter }
+                    Button("New List…") { model.form = .newList }
                     Button("Add Movie…") { model.form = .newMovie }
                 }
             } else {
-                ContentUnavailableView("Nothing Selected", systemImage: "film", description: Text("Choose a filter set or movie to see its releases."))
+                ContentUnavailableView("Nothing Selected", systemImage: "film", description: Text("Choose a filter set, list or movie to see its releases."))
             }
         }
         .frame(minWidth: 720, minHeight: 420)
         .toolbar {
             Menu("Add", systemImage: "plus") {
                 Button("New Filter Set…") { model.form = .newFilter }
+                Button("New List…") { model.form = .newList }
                 Button("Add Movie…") { model.form = .newMovie }
             }
-            .help("Add a filter set or movie")
+            .help("Add a filter set, list or movie")
             Button("Check All Now", systemImage: "arrow.clockwise") { model.checkNow(model.watches) }
                 .disabled(!model.watches.contains { $0.foundAt == nil })
                 .help("Check everything now")
@@ -51,9 +54,16 @@ struct MainView: View {
         .sheet(item: $model.form) { form in
             switch form {
             case .newFilter: FilterForm(model: model, watch: nil)
+            case .newList: ListForm(model: model, watch: nil)
             case .newMovie: MovieForm(model: model, watch: nil)
             case .edit(let watch):
-                if watch.isMovie { MovieForm(model: model, watch: watch) } else { FilterForm(model: model, watch: watch) }
+                if watch.isMovie {
+                    MovieForm(model: model, watch: watch)
+                } else if watch.isList {
+                    ListForm(model: model, watch: watch)
+                } else {
+                    FilterForm(model: model, watch: watch)
+                }
             }
         }
         .confirmationDialog(
@@ -89,11 +99,12 @@ struct MainView: View {
 }
 
 enum WatchForm: Identifiable {
-    case newFilter, newMovie, edit(Watch)
+    case newFilter, newList, newMovie, edit(Watch)
     var id: Int64 {
         switch self {
         case .newFilter: -1
         case .newMovie: -2
+        case .newList: -3
         case .edit(let watch): watch.id
         }
     }

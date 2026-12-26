@@ -45,7 +45,7 @@ struct FrequencyPicker: View {
     }
 }
 
-private struct QualityPicker: View {
+struct QualityPicker: View {
     @Binding var qualities: Set<Quality>
     @Binding var source: Source?
 
@@ -69,11 +69,23 @@ private struct QualityPicker: View {
     }
 }
 
-/// The buttons and error line shared by both forms.
-private struct FormFooter: View {
+struct RatingPicker: View {
+    @Binding var rating: Int
+
+    var body: some View {
+        Picker("Minimum IMDb rating", selection: $rating) {
+            Text("Any").tag(0)
+            ForEach((1...9).reversed(), id: \.self) { Text("\($0) or higher").tag($0) }
+        }
+    }
+}
+
+/// The buttons and error line shared by the forms.
+struct FormFooter: View {
     let action: String
     let isDisabled: Bool
     let error: String?
+    var isBusy = false
     let save: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -81,6 +93,7 @@ private struct FormFooter: View {
         HStack {
             if let error { Label(error, systemImage: "exclamationmark.triangle").font(.callout) }
             Spacer()
+            if isBusy { ProgressView().controlSize(.small) }
             Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(action, action: save).keyboardShortcut(.defaultAction).disabled(isDisabled)
         }
@@ -119,10 +132,7 @@ struct FilterForm: View {
                         Divider()
                         ForEach(Filter.genres, id: \.self) { Text($0).tag(String?.some($0)) }
                     }
-                    Picker("Minimum IMDb rating", selection: $filter.minimumRating) {
-                        Text("Any").tag(0)
-                        ForEach((1...9).reversed(), id: \.self) { Text("\($0) or higher").tag($0) }
-                    }
+                    RatingPicker(rating: $filter.minimumRating)
                     Picker("Language", selection: $filter.language) {
                         Text("Any").tag(String?.none)
                         Text("English").tag(String?.some("en"))

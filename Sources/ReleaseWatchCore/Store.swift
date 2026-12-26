@@ -43,6 +43,15 @@ public final class Store {
                 checked_at REAL NOT NULL, new_count INTEGER, note TEXT
             )
             """)
+        // What TMDB answered, for watches that follow a list.
+        try run("CREATE TABLE IF NOT EXISTS tmdb_movies (imdb TEXT PRIMARY KEY, id INTEGER, homepage TEXT, checked_at REAL NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS tmdb_lists (id INTEGER PRIMARY KEY, checked_at REAL NOT NULL)")
+        try run("""
+            CREATE TABLE IF NOT EXISTS tmdb_list_movies (
+                list_id INTEGER NOT NULL REFERENCES tmdb_lists(id) ON DELETE CASCADE, movie_id INTEGER NOT NULL,
+                PRIMARY KEY (list_id, movie_id)
+            ) WITHOUT ROWID
+            """)
         // Added after the first version.
         let columns = Set(try query("PRAGMA table_info(watches)").compactMap { $0[1] as? String })
         if !columns.contains("needs_sweep") { try run("ALTER TABLE watches ADD COLUMN needs_sweep INTEGER NOT NULL DEFAULT 0") }
@@ -225,6 +234,44 @@ public final class Store {
             ]
         )
         return sqlite3_changes(db) == 1
+    }
+
+    // MARK: - TMDB
+
+    /// TMDB allows keeping its data for six months.
+    private static let tmdbDays = 150.0
+
+    func listDate(_ id: Int) throws -> Date? {
+        date(try query("SELECT checked_at FROM tmdb_lists WHERE id = ?", [Int64(id)]).first?[0])
+    }
+
+    func listMovies(_ id: Int) throws -> Set<Int> {
+        Set(try query("SELECT movie_id FROM tmdb_list_movies WHERE list_id = ?", [Int64(id)]).map { Int($0[0] as! Int64) })
+    }
+
+    func saveList(_ id: Int, movies: Set<Int>, at now: Date) throws {
+        try transaction {
+            try run("DELETE FROM tmdb_lists WHERE id = ? OR checked_at < ?", [Int64(id), now.addingTimeInterval(-Self.tmdbDays * 86400)])
+            try run("DELETE FROM tmdb_movies WHERE checked_at < ?", [now.addingTimeInterval(-Self.tmdbDays * 86400)])
+            try run("INSERT INTO tmdb_lists (id, checked_at) VALUES (?, ?)", [Int64(id), now])
+            for movie in movies {
+                try run("INSERT INTO tmdb_list_movies (list_id, movie_id) VALUES (?, ?)", [Int64(id), Int64(movie)])
+            }
+        }
+    }
+
+    func tmdbDetails() throws -> [String: (details: TMDB.Details, date: Date)] {
+        let rows = try query("SELECT imdb, id, homepage, checked_at FROM tmdb_movies")
+        return Dictionary(uniqueKeysWithValues: rows.map { row in
+            (row[0] as! String, (TMDB.Details(id: (row[1] as? Int64).map { Int($0) }, homepage: row[2] as? String), date(row[3])!))
+        })
+    }
+
+    func saveTMDB(_ details: TMDB.Details, imdb: String, at now: Date) throws {
+        try run(
+            "INSERT OR REPLACE INTO tmdb_movies (imdb, id, homepage, checked_at) VALUES (?, ?, ?, ?)",
+            [imdb, details.id.map { Int64($0) }, details.homepage, now]
+        )
     }
 
     // MARK: - SQLite
