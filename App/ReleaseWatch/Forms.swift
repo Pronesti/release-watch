@@ -193,7 +193,25 @@ struct MovieForm: View {
         var movie: Movie?
     }
 
-    private enum Search: Equatable { case idle, searching, results([Movie]), failed(String) }
+    private enum Search { case idle, searching, results(Results), unknownLink, failed(String) }
+
+    private struct Results {
+        let text: String
+        var movies: [Movie] = []
+        var page = 0
+        var isLast = false
+        /// Why the next page couldn't be loaded.
+        var error: String?
+
+        mutating func add(_ found: (movies: [Movie], isLast: Bool)) {
+            // Pages can overlap when a movie's popularity changes in between.
+            let known = Set(movies.map(\.slug))
+            movies += found.movies.filter { $0.imdb != nil && !known.contains($0.slug) }
+            page += 1
+            isLast = found.isLast
+            error = nil
+        }
+    }
 
     @State private var text = ""
     @State private var search = Search.idle
@@ -234,10 +252,15 @@ struct MovieForm: View {
                     let movie = try await model.site.movie(imdb: imdb)
                     try Task.checkCancellation()
                     choose(Choice(imdb: imdb, movie: movie))
-                } else {
-                    let movies = try await model.site.search(text).filter { $0.imdb != nil }
+                } else if let slug = movieSlug(in: text) {
+                    let movie = try await model.site.movie(slug: slug)
                     try Task.checkCancellation()
-                    search = .results(movies)
+                    if let movie, let imdb = movie.imdb { choose(Choice(imdb: imdb, movie: movie)) } else { search = .unknownLink }
+                } else {
+                    var results = Results(text: text)
+                    results.add(try await model.site.search(text))
+                    try Task.checkCancellation()
+                    search = .results(results)
                 }
             } catch {
                 if !Task.isCancelled { search = .failed(error.localizedDescription) }
@@ -247,35 +270,64 @@ struct MovieForm: View {
 
     private var finder: some View {
         VStack(spacing: 0) {
-            TextField("Movie", text: $text, prompt: Text("Search by title, or paste an IMDb link"))
+            TextField("Movie", text: $text, prompt: Text("Title, YTS link or IMDb link"))
                 .textFieldStyle(.roundedBorder).labelsHidden().padding()
             Divider()
             switch search {
             case .idle:
-                ContentUnavailableView("Find a Movie", systemImage: "magnifyingglass", description: Text("If the movie isn’t on YTS yet, paste the link to its IMDb page."))
+                ContentUnavailableView("Find a Movie", systemImage: "magnifyingglass", description: Text("Add the year to narrow down a search, such as “love 2026”. If the movie isn’t on YTS yet, paste the link to its IMDb page."))
             case .searching:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let reason):
                 ContentUnavailableView("Couldn’t Search", systemImage: "exclamationmark.triangle", description: Text(reason))
-            case .results(let movies) where movies.isEmpty:
+            case .unknownLink:
+                ContentUnavailableView("Couldn’t Find This Movie", systemImage: "link", description: Text("Check the YTS link, or paste the link to the movie’s IMDb page instead."))
+            case .results(let results) where results.movies.isEmpty:
                 ContentUnavailableView("Not on YTS Yet", systemImage: "film", description: Text("To hear when it’s added, paste the link to its IMDb page above."))
-            case .results(let movies):
-                List(movies, id: \.slug) { movie in
-                    Button { choose(Choice(imdb: movie.imdb ?? "", movie: movie)) } label: {
-                        HStack(spacing: 12) {
-                            Poster(url: movie.cover, width: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(movie.titleAndYear).fontWeight(.medium)
-                                Text(available(movie)).font(.callout).foregroundStyle(.secondary)
+            case .results(let results):
+                List {
+                    ForEach(results.movies, id: \.slug) { movie in
+                        Button { choose(Choice(imdb: movie.imdb ?? "", movie: movie)) } label: {
+                            HStack(spacing: 12) {
+                                Poster(url: movie.cover, width: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(movie.titleAndYear).fontWeight(.medium)
+                                    Text(available(movie)).font(.callout).foregroundStyle(.secondary)
+                                }
+                                Spacer()
                             }
-                            Spacer()
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    if let error = results.error {
+                        HStack {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                            Button("Try Again") {
+                                var results = results
+                                results.error = nil
+                                search = .results(results)
+                            }
+                        }
+                    } else if !results.isLast {
+                        // The list only creates this row when it's scrolled to.
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                            .id(results.page)
+                            .task { await loadMore(results) }
+                    }
                 }
             }
         }
+    }
+
+    private func loadMore(_ results: Results) async {
+        var results = results
+        do {
+            let found = try await model.site.search(results.text, page: results.page + 1)
+            results.add(found)
+        } catch { results.error = error.localizedDescription }
+        // Cancelled when the row goes away, such as by typing something else.
+        if !Task.isCancelled { search = .results(results) }
     }
 
     private func options(_ choice: Choice) -> some View {

@@ -16,7 +16,32 @@ struct SiteTests {
     }
 
     @Test func readsNoResults() async throws {
-        #expect(try await Stub.site { _ in Stub.ok(fixture("list-empty.json")) }.site.search("zzz").isEmpty)
+        #expect(try await Stub.site { _ in Stub.ok(fixture("list-empty.json")) }.site.search("zzz") == ([], true))
+    }
+
+    @Test(arguments: [(50, false), (47, false), (3, true)])
+    func searchesPageByPage(count: Int, isLast: Bool) async throws {
+        let (site, requests) = Stub.site { _ in Stub.ok(apiList((0..<count).map { apiMovie("m\($0)-2026", []) })) }
+        let found = try await site.search("love 2026", page: 2)
+        #expect(found.movies.count == count && found.isLast == isLast)
+        #expect(requests()[0].value("page") == "2" && requests()[0].value("query_term") == "love 2026")
+    }
+
+    @Test func findsAMovieByItsLink() async throws {
+        // The title has an accent, so searching for every word of the link finds nothing.
+        let (site, requests) = Stub.site {
+            Stub.ok(apiList($0.value("query_term") == "deux 1948" ? [apiMovie("deux-1948", []), apiMovie("laigle-a-deux-tetes-1948", [])] : []))
+        }
+        #expect(try await site.movie(slug: "laigle-a-deux-tetes-1948")?.slug == "laigle-a-deux-tetes-1948")
+        #expect(requests().first?.value("query_term") == "laigle a deux tetes 1948")
+        #expect(try await site.movie(slug: "no-such-movie-2031") == nil)
+    }
+
+    @Test func readsMovieLinks() {
+        #expect(movieSlug(in: " https://yts.pw/movies/wall-e-2008?x=1 ") == "wall-e-2008")
+        #expect(movieSlug(in: "https://www.yts.mx/movies/WALL-E-2008/") == "wall-e-2008")
+        #expect(movieSlug(in: "https://yts.pw/browse-movies") == nil)
+        #expect(movieSlug(in: "https://example.com/movies/wall-e-2008") == nil)
     }
 
     @Test func readsAMovie() async throws {

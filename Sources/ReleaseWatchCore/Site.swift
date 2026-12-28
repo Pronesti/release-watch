@@ -50,9 +50,29 @@ public struct Site: Sendable {
         return try await list(query)
     }
 
-    /// The most popular movies whose title, cast or director match.
-    public func search(_ text: String) async throws -> [Movie] {
-        try await list(["query_term": text, "sort_by": "download_count", "limit": "20"])
+    /// Movies whose title, cast or director match, most popular first. A year in the text limits them to that year.
+    /// The site's own count ignores the year, and a page can be a few movies short before the last one, so only
+    /// a page that is far from full counts as the last.
+    public func search(_ text: String, page: Int = 1) async throws -> (movies: [Movie], isLast: Bool) {
+        let movies = try await list([
+            "query_term": text, "sort_by": "download_count", "limit": String(Self.pageSize), "page": String(page),
+        ])
+        return (movies, movies.count < Self.pageSize / 2)
+    }
+
+    /// Finds a movie by the last part of its page's link, such as "les-miserables-2012". Nil if it can't be found.
+    /// The site only searches titles, which can have accents and punctuation that the link leaves out. Then a single
+    /// word with the year usually finds it.
+    public func movie(slug: String) async throws -> Movie? {
+        var words = slug.split(separator: "-").map(String.init)
+        var searches = [words.joined(separator: " ")]
+        if let year = words.popLast(), Int(year) != nil {
+            searches += words.sorted { $0.count > $1.count }.prefix(4).map { "\($0) \(year)" }
+        }
+        for text in searches {
+            if let movie = try await movies(keyword: text).first(where: { $0.slug == slug }) { return movie }
+        }
+        return nil
     }
 
     /// Nil if the site doesn't have the movie.

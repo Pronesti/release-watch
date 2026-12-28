@@ -81,6 +81,12 @@ public struct Movie: Equatable, Sendable {
     public var titleAndYear: String { year > 0 ? "\(title) (\(String(year)))" : title }
 }
 
+/// Reads the last part of a link to a movie's page on YTS, on any of its domains.
+public func movieSlug(in text: String) -> String? {
+    guard let range = text.range(of: "yts[^/\\s]*/movies/[a-z0-9-]+", options: [.regularExpression, .caseInsensitive]) else { return nil }
+    return text[range].split(separator: "/").last?.lowercased()
+}
+
 /// Finds an IMDb ID in pasted text, such as a link to the movie's page.
 public func imdbID(in text: String) -> String? {
     guard let range = text.range(of: "tt[0-9]{7,10}", options: .regularExpression) else { return nil }

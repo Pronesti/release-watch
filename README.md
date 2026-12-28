@@ -24,7 +24,7 @@ This installs `~/Applications/ReleaseWatch.app`, replacing any copy that is runn
 ## First run
 
 1. Open ReleaseWatch. Its icon appears in the Dock and in the menu bar. Closing the window doesn't stop the checks; quitting does.
-2. Click **+** and choose **New Filter Set…**, **New List…** or **Add Movie…**. For a movie that isn't on YTS yet, paste the link to its IMDb page.
+2. Click **+** and choose **New Filter Set…**, **New List…** or **Add Movie…**. To add a movie, search by title, adding the year to narrow it down (`love 2026`), or paste a link to the movie's page on YTS or IMDb. For a movie that isn't on YTS yet, use the IMDb link.
 3. Allow notifications when macOS asks. If you missed the prompt, use **Notifications Are Off…** in the menu.
 4. Turn on **Start at Login and After a Crash** in the menu, so checks continue after a restart or a crash.
 
