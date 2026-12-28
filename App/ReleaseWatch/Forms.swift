@@ -197,6 +197,8 @@ struct MovieForm: View {
 
     private struct Results {
         let text: String
+        /// The same for every page, or movies would be skipped.
+        let pageSize = Site.freshPageSize()
         var movies: [Movie] = []
         var page = 0
         var isLast = false
@@ -258,7 +260,7 @@ struct MovieForm: View {
                     if let movie, let imdb = movie.imdb { choose(Choice(imdb: imdb, movie: movie)) } else { search = .unknownLink }
                 } else {
                     var results = Results(text: text)
-                    results.add(try await model.site.search(text))
+                    results.add(try await model.site.search(text, pageSize: results.pageSize))
                     try Task.checkCancellation()
                     search = .results(results)
                 }
@@ -323,7 +325,7 @@ struct MovieForm: View {
     private func loadMore(_ results: Results) async {
         var results = results
         do {
-            let found = try await model.site.search(results.text, page: results.page + 1)
+            let found = try await model.site.search(results.text, page: results.page + 1, pageSize: results.pageSize)
             results.add(found)
         } catch { results.error = error.localizedDescription }
         // Cancelled when the row goes away, such as by typing something else.

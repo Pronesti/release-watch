@@ -34,6 +34,8 @@ struct SiteTests {
         }
         #expect(try await site.movie(slug: "laigle-a-deux-tetes-1948")?.slug == "laigle-a-deux-tetes-1948")
         #expect(requests().first?.value("query_term") == "laigle a deux tetes 1948")
+        // 50 is what everyone asks for, so its answer can be an old one.
+        #expect(requests().allSatisfy { $0.value("limit") != "50" })
         #expect(try await site.movie(slug: "no-such-movie-2031") == nil)
     }
 

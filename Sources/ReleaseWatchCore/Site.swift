@@ -40,9 +40,14 @@ public struct Site: Sendable {
 
     public static let pageSize = 50
 
+    /// The API repeats its last answer to the same query for a while, even if that was before a movie was added.
+    /// Someone looking for a movie sees it on the site already, so they get a page size that was probably not
+    /// asked for recently. Checks don't need this, because they look back a few days.
+    public static func freshPageSize() -> Int { .random(in: 30..<pageSize) }
+
     /// Movies in the order they were first added, newest first. A new release doesn't move a movie up.
-    func movies(quality: Quality? = nil, genre: String? = nil, minimumRating: Int = 0, keyword: String = "", page: Int = 1) async throws -> [Movie] {
-        var query = ["limit": String(Self.pageSize), "page": String(page)]
+    func movies(quality: Quality? = nil, genre: String? = nil, minimumRating: Int = 0, keyword: String = "", page: Int = 1, pageSize: Int = Self.pageSize) async throws -> [Movie] {
+        var query = ["limit": String(pageSize), "page": String(page)]
         if let quality { query["quality"] = quality.rawValue }
         if let genre { query["genre"] = genre.lowercased() }
         if minimumRating > 0 { query["minimum_rating"] = String(minimumRating) }
@@ -53,11 +58,11 @@ public struct Site: Sendable {
     /// Movies whose title, cast or director match, most popular first. A year in the text limits them to that year.
     /// The site's own count ignores the year, and a page can be a few movies short before the last one, so only
     /// a page that is far from full counts as the last.
-    public func search(_ text: String, page: Int = 1) async throws -> (movies: [Movie], isLast: Bool) {
+    public func search(_ text: String, page: Int = 1, pageSize: Int = Self.pageSize) async throws -> (movies: [Movie], isLast: Bool) {
         let movies = try await list([
-            "query_term": text, "sort_by": "download_count", "limit": String(Self.pageSize), "page": String(page),
+            "query_term": text, "sort_by": "download_count", "limit": String(pageSize), "page": String(page),
         ])
-        return (movies, movies.count < Self.pageSize / 2)
+        return (movies, movies.count < pageSize / 2)
     }
 
     /// Finds a movie by the last part of its page's link, such as "les-miserables-2012". Nil if it can't be found.
@@ -70,7 +75,7 @@ public struct Site: Sendable {
             searches += words.sorted { $0.count > $1.count }.prefix(4).map { "\($0) \(year)" }
         }
         for text in searches {
-            if let movie = try await movies(keyword: text).first(where: { $0.slug == slug }) { return movie }
+            if let movie = try await movies(keyword: text, pageSize: Self.freshPageSize()).first(where: { $0.slug == slug }) { return movie }
         }
         return nil
     }
