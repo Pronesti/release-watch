@@ -7,6 +7,8 @@ public enum Frequency: Codable, Hashable, Sendable {
     case manual
 
     public static let hourChoices = [1, 3, 6, 12]
+    /// What new watches start with: every day at 9.
+    public static let standard = daily(9 * 60)
 
     public var name: String {
         switch self {

@@ -29,7 +29,7 @@ struct FrequencyPicker: View {
         } set: {
             switch $0 {
             case .hours(let hours): frequency = .hours(hours)
-            case .daily: frequency = .daily(9 * 60)
+            case .daily: frequency = .standard
             case .manual: frequency = .manual
             }
         }
@@ -107,7 +107,7 @@ struct FilterForm: View {
     @State private var name = ""
     @State private var filter = Filter(qualities: [.p2160])
     @State private var year = ""
-    @State private var frequency = Frequency.hours(6)
+    @State private var frequency = Frequency.standard
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -219,7 +219,7 @@ struct MovieForm: View {
     @State private var name = ""
     @State private var qualities: Set<Quality> = [.p2160]
     @State private var source: Source?
-    @State private var frequency = Frequency.hours(6)
+    @State private var frequency = Frequency.standard
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 

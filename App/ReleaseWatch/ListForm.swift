@@ -10,7 +10,7 @@ struct ListForm: View {
     @State private var link = ""
     @State private var name = ""
     @State private var filter = Filter(qualities: [.p1080])
-    @State private var frequency = Frequency.hours(6)
+    @State private var frequency = Frequency.standard
     @State private var key = ""
     @State private var isChangingKey = false
     @State private var isSaving = false
